@@ -1,14 +1,26 @@
 # Global Tint API
 
-A lightweight, lag-free API for Minetest/Luanti that allows mods to apply screen tint effects (color overlays) using the HUD. 
+A lightweight, lag-free API for Minetest/Luanti that allows mods to apply screen tint effects (color overlays) using the HUD.
 
-It uses a **priority-based layer system** to prevent conflicts between different mods and the player's own preferences.
+Effects are **composited** using alpha-blending (Porter-Duff "over") in priority order. Higher priority means a higher layer — stronger influence. The player's personal tint (if set via the UI mod) is the lowest layer (priority 0).
 
 ## Features
 * **Zero server lag:** Uses HUD overlays instead of modifying node textures or using globalsteps.
-* **Priority system:** Mods can set priorities (e.g., weather has higher priority than a biome effect). If two effects collide, the one with the higher priority wins.
-* **Player fallback:** If no mod effects are active, the API automatically restores the player's personal tint (if they have one set via the UI mod).
+* **Compositing:** Multiple effects stack naturally — a 30% rain over a 12% player tint produces ~38% mixed tint, not a hard override.
+* **Priority ordering:** Mods set priorities; higher priority = drawn on top = stronger influence. Equal priorities are resolved by insertion time (later wins).
+* **Player fallback:** When no mod effects are active, the player's personal tint is used as the sole layer.
 * **Dark color optimized:** Designed to work with dark/saturated hex colors to act as cinematic filters without washing out the screen.
+
+## Compositing model
+
+Layers are sorted by `priority` (ascending) and composited using the standard "over" formula:
+
+```
+new_alpha = a + alpha * (1 - a)
+new_color = (layer_color * a + acc_color * alpha * (1 - a)) / new_alpha
+```
+
+The resulting alpha is always < 100% (mathematically guaranteed for a, b ≤ 1). The player's own tint acts as `priority = 0`; any mod effect with `priority ≥ 0` is drawn on top of it.
 
 ## For Developers
 
@@ -23,12 +35,22 @@ global_tint.add_effect(player, mod_name, color_hex, percent, priority)
 * `player`: The player object.
 * `mod_name`: A unique string ID for your effect (e.g., `"weather_mod:rain"`).
 * `color_hex`: The hex color string (e.g., `"#4040A0"`). Use dark colors!
-* `percent`: Transparency from 1 to 100.
-* `priority`: An integer (default 50). Higher numbers override lower numbers.
+* `percent`: Opacity from 1 to 100.
+* `priority`: An integer (default 50). Higher = drawn on top. Use a negative value to place the effect below the player's own tint.
 
 **Remove an effect:**
 ```lua
 global_tint.remove_effect(player, mod_name)
+```
+
+### Example
+
+```lua
+-- When it starts raining
+global_tint.add_effect(player, "weather_mod:rain", "#4040A0", 30, 50)
+
+-- When the rain stops
+global_tint.remove_effect(player, "weather_mod:rain")
 ```
 
 ## License
